@@ -171,9 +171,37 @@
   }
   .toast.show{transform:translateX(-50%) translateY(0)}
   .section-head{padding:6px 18px 2px;font-weight:900;font-size:13px;color:var(--muted);letter-spacing:2px}
+
+  /* ---------- Open-in-Telegram gate (shows only in a normal browser) ---------- */
+  .tg-gate{position:fixed;inset:0;z-index:999;display:none;align-items:center;justify-content:center;
+    padding:24px;background:linear-gradient(135deg,#140026,#2a0a52 55%,#061a2e);
+    background-image:radial-gradient(circle at 20% 15%,rgba(255,45,149,.45),transparent 45%),
+      radial-gradient(circle at 85% 85%,rgba(0,229,255,.4),transparent 45%);}
+  .tg-gate.show{display:flex}
+  .tg-card{max-width:360px;width:100%;text-align:center;background:var(--card);
+    border:4px solid #000;border-radius:26px;padding:34px 24px;box-shadow:8px 8px 0 #000}
+  .tg-emoji{font-size:60px;margin-bottom:6px}
+  .tg-card h1{font-size:30px;font-weight:900;letter-spacing:1px;
+    text-shadow:3px 3px 0 #000;transform:rotate(-2deg);margin-bottom:12px}
+  .tg-card p{color:var(--muted);font-size:14px;line-height:1.5;margin-bottom:22px}
+  .tg-btn{display:block;text-decoration:none;padding:17px;border:3px solid #000;border-radius:16px;
+    background:linear-gradient(90deg,#00e5ff,#8a2be2);color:#fff;font-weight:900;font-size:18px;
+    box-shadow:4px 4px 0 #000;text-shadow:1px 1px 0 rgba(0,0,0,.5)}
+  .tg-btn:active{transform:translate(2px,2px);box-shadow:2px 2px 0 #000}
+  .tg-sub{margin-top:14px;font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
+  <div class="tg-gate" id="tgGate">
+    <div class="tg-card">
+      <div class="tg-emoji">🛍️✨</div>
+      <h1>FUNKY SHOP</h1>
+      <p>This shop opens inside Telegram. Tap below to launch it and start your order.</p>
+      <a class="tg-btn" id="tgGateBtn" href="#">Open in Telegram ➜</a>
+      <div class="tg-sub" id="tgGateSub">Taking you to Telegram…</div>
+    </div>
+  </div>
+
   <header>
     <div class="logo"><span class="star">✦</span> FUNKY SHOP</div>
     <div class="tagline">tap • stack the cart • pay in USDT 💸</div>
@@ -236,8 +264,31 @@ const PRODUCTS = [
 const CURRENCY = "USDT";
 
 /* ---------- Telegram glue (with safe fallback in browser) ---------- */
+const BOT_USERNAME = "HoodSHOOP_bot"; // set to your bot's username, no @
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 if (tg) { try { tg.ready(); tg.expand(); } catch(e){} }
+
+// Detect whether we're really inside the Telegram client (not just a browser).
+const inTelegram = !!(tg && (
+  (tg.initData && tg.initData.length) ||
+  (tg.platform && tg.platform !== "unknown")
+));
+
+// Opened in a normal web browser -> show the gate and send them to the bot.
+if (!inTelegram) {
+  const gate = document.getElementById("tgGate");
+  const btn  = document.getElementById("tgGateBtn");
+  const sub  = document.getElementById("tgGateSub");
+  const ready = BOT_USERNAME && BOT_USERNAME.indexOf("__") === -1;
+  const link = ready ? "https://t.me/" + BOT_USERNAME : "#";
+  if (btn) btn.href = link;
+  if (gate) gate.classList.add("show");
+  if (ready) {
+    setTimeout(function(){ window.location.href = link; }, 1600);
+  } else if (sub) {
+    sub.textContent = "⚠️ Bot username not set yet.";
+  }
+}
 
 /* ---------- State ---------- */
 let activeCat = CATEGORIES[0].id;
