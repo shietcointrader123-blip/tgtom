@@ -11,10 +11,10 @@ Features
   • Long-polling, so no public webhook/server is required
 
 Run
-  export BOT_TOKEN="123456:ABC..."         # your @BotFather token
-  export MINIAPP_URL="https://your-miniapp-url"   # the hosted index.html (HTTPS)
+  export BOT_TOKEN="9117816108:AAEDm4tUtmHF4WRMcakSv3dplUDOz7tlN8M"         # your @BotFather token
+  export MINIAPP_URL="https://tomtg.vercel.app"   # the hosted index.html (HTTPS)
   export USDT_ADDRESS="TXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"  # TRC-20 address
-  export ADMIN_ID="123456789"              # (optional) your numeric Telegram id for order alerts
+  export ADMIN_ID="8421736410"              # (optional) your numeric Telegram id for order alerts
   export SUPPORT_HANDLE="@your_support"    # (optional) support contact
   python3 bot.py
 
@@ -53,7 +53,7 @@ _load_dotenv()
 # Config (from environment / .env — never hard-code your token in a shared file)
 # ----------------------------------------------------------------------------
 BOT_TOKEN      = os.environ.get("BOT_TOKEN", "").strip()
-MINIAPP_URL    = os.environ.get("MINIAPP_URL", "https://example.com").strip()
+MINIAPP_URL    = "https://tgggt.vercel.app/"  # pinned to the live Vercel shop (ignores .env)
 USDT_ADDRESS   = os.environ.get("USDT_ADDRESS", "YOUR_USDT_TRC20_ADDRESS_HERE").strip()
 USDT_NETWORK   = os.environ.get("USDT_NETWORK", "TRC-20 (Tron)").strip()
 ADMIN_ID       = os.environ.get("ADMIN_ID", "").strip()
@@ -65,42 +65,56 @@ if not BOT_TOKEN:
 API = "https://api.telegram.org/bot%s/" % BOT_TOKEN
 
 # ----------------------------------------------------------------------------
-# Product catalog — keep in sync with PRODUCTS in miniapp/index.html
+# Product catalog — loaded from miniapp/products.json (ONE source of truth that
+# the website reads too). Edit that file by hand, or use the admin chat commands
+# /list /add /del /setprice /rename /addcat /delcat /reload  (see /dbhelp).
 # ----------------------------------------------------------------------------
+PRODUCTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "miniapp", "products.json")
+
+CATALOG = {"currency": "USDT", "categories": [], "products": [], "reviews": []}
 CURRENCY = "USDT"
+CATEGORIES = []
+PRODUCTS = []
+PRODUCT_BY_ID = {}
+REVIEWS = []
 
-CATEGORIES = [
-    {"id": "ccc",  "name": "CCC",      "emoji": "🎩"},
-    {"id": "kein", "name": "Kein",     "emoji": "👟"},
-    {"id": "bo",   "name": "BO Stuff", "emoji": "🧢"},
-]
 
-PRODUCTS = [
-    # CCC
-    {"id": "ccc1", "cat": "ccc",  "name": "Classic Cap",   "desc": "Clean curved-brim cap.",    "price": 12, "emoji": "🧢"},
-    {"id": "ccc2", "cat": "ccc",  "name": "Crew Tee",      "desc": "Heavyweight cotton tee.",   "price": 18, "emoji": "👕"},
-    {"id": "ccc3", "cat": "ccc",  "name": "Canvas Tote",   "desc": "Big roomy everyday tote.",  "price": 9,  "emoji": "👜"},
-    {"id": "ccc4", "cat": "ccc",  "name": "Chunky Hoodie", "desc": "Oversized fleece hoodie.",  "price": 34, "emoji": "🧥"},
-    # Kein
-    {"id": "kein1", "cat": "kein", "name": "Runner Sneaks", "desc": "Lightweight daily runners.", "price": 49, "emoji": "👟"},
-    {"id": "kein2", "cat": "kein", "name": "Slide Sandals", "desc": "Comfy summer slides.",       "price": 16, "emoji": "🩴"},
-    {"id": "kein3", "cat": "kein", "name": "Ankle Socks x3","desc": "Pack of 3 cushioned socks.", "price": 8,  "emoji": "🧦"},
-    {"id": "kein4", "cat": "kein", "name": "Trail Boots",   "desc": "Grippy all-weather boots.",  "price": 62, "emoji": "🥾"},
-    # BO Stuff
-    {"id": "bo1",  "cat": "bo",   "name": "Sticker Pack",  "desc": "20 funky vinyl stickers.",  "price": 5,  "emoji": "✨"},
-    {"id": "bo2",  "cat": "bo",   "name": "Enamel Pin",    "desc": "Glossy collectible pin.",   "price": 7,  "emoji": "📍"},
-    {"id": "bo3",  "cat": "bo",   "name": "Keychain",      "desc": "Chunky rubber keychain.",   "price": 6,  "emoji": "🔑"},
-    {"id": "bo4",  "cat": "bo",   "name": "Mystery Box",   "desc": "Random goodies, big value.", "price": 25, "emoji": "🎁"},
-]
+def load_products():
+    """(Re)load the catalog from products.json into the module globals."""
+    global CATALOG, CURRENCY, CATEGORIES, PRODUCTS, PRODUCT_BY_ID, REVIEWS
+    try:
+        with open(PRODUCTS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as e:
+        print("Could not read %s: %s" % (PRODUCTS_FILE, e))
+        return False
+    CATALOG = data
+    CURRENCY = data.get("currency", "USDT")
+    CATEGORIES = data.get("categories", [])
+    PRODUCTS = data.get("products", [])
+    PRODUCT_BY_ID = {p["id"]: p for p in PRODUCTS}
+    REVIEWS = [(r.get("name", ""), r.get("text", "")) for r in data.get("reviews", [])]
+    return True
 
-PRODUCT_BY_ID = {p["id"]: p for p in PRODUCTS}
 
-# Demo reviews (replace with your own)
-REVIEWS = [
-    ("Alex ⭐⭐⭐⭐⭐", "Fast delivery, items exactly as shown. Will order again!"),
-    ("Mika ⭐⭐⭐⭐⭐", "Smooth USDT payment, support answered in minutes."),
-    ("Jo ⭐⭐⭐⭐",    "Mystery Box was 🔥 — great value."),
-]
+def save_products():
+    """Write the current catalog back to products.json (atomic)."""
+    CATALOG["currency"] = CURRENCY
+    CATALOG["categories"] = CATEGORIES
+    CATALOG["products"] = PRODUCTS
+    tmp = PRODUCTS_FILE + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(CATALOG, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, PRODUCTS_FILE)
+        return True
+    except Exception as e:
+        print("Could not write products.json: %s" % e)
+        return False
+
+
+load_products()
 
 # ----------------------------------------------------------------------------
 # Tiny Telegram API client (stdlib only)
@@ -214,14 +228,186 @@ def new_order_id():
 # ----------------------------------------------------------------------------
 # Handlers
 # ----------------------------------------------------------------------------
-def handle_command(chat_id, text, bot_username):
-    cmd = text.strip().lower().split()[0].lstrip("/")
-    cmd = cmd.split("@")[0]  # strip /cmd@botname
+def parse_start_cart(payload):
+    """Decode a website deep-link cart: '<id>q<qty>' items joined by '-'."""
+    items = []
+    for chunk in payload.split("-"):
+        if "q" not in chunk:
+            continue
+        pid, _, q = chunk.partition("q")
+        p = PRODUCT_BY_ID.get(pid)
+        if not p:
+            continue
+        try:
+            qty = int(q)
+        except ValueError:
+            qty = 1
+        qty = max(1, min(qty, 999))
+        items.append({"id": p["id"], "name": p["name"], "price": p["price"],
+                      "qty": qty, "emoji": p["emoji"]})
+    return items
 
-    if cmd in ("start",):
+
+def send_order(chat_id, items):
+    total = sum(i["price"] * i["qty"] for i in items)
+    order_id = new_order_id()
+    ORDERS[order_id] = {"items": items, "total": total, "chat_id": chat_id, "status": "pending"}
+    send(chat_id, order_text(items, total, order_id), reply_markup=pay_keyboard(order_id))
+    if ADMIN_ID:
+        summary = ", ".join("%dx %s" % (i["qty"], i["name"]) for i in items)
+        send(ADMIN_ID, "🆕 <b>New order</b> #%s\n%s\n<b>%d %s</b>\nfrom chat <code>%s</code>" %
+             (order_id, esc(summary), total, CURRENCY, chat_id))
+
+
+ADMIN_CMDS = ("list", "add", "del", "setprice", "rename", "addcat", "delcat", "reload", "dbhelp")
+
+
+def is_admin(chat_id):
+    return bool(ADMIN_ID) and str(chat_id) == str(ADMIN_ID)
+
+
+def handle_admin(chat_id, cmd, arg):
+    """Admin-only product-database editing from chat. Writes products.json."""
+    if cmd == "reload":
+        ok = load_products()
+        send(chat_id, "🔄 Reloaded — %d products." % len(PRODUCTS) if ok else "⚠️ Reload failed.")
+        return
+    if cmd == "dbhelp":
+        send(chat_id,
+             "🛠️ <b>Manage products</b> (admin)\n"
+             "/list — show the catalog\n"
+             "/add &lt;cat&gt; &lt;id&gt; &lt;price&gt; &lt;name&gt;\n"
+             "/setprice &lt;id&gt; &lt;price&gt;\n"
+             "/rename &lt;id&gt; &lt;name&gt;\n"
+             "/del &lt;id&gt;\n"
+             "/addcat &lt;id&gt; &lt;Name&gt;  ·  /delcat &lt;id&gt;\n"
+             "/reload — re-read products.json\n\n"
+             "Chat edits take effect in the bot immediately. The website updates "
+             "after you redeploy: <code>cd D:\\mznx\\miniapp &amp;&amp; npx vercel --prod</code>")
+        return
+    if cmd == "list":
+        lines = ["📦 <b>Catalog</b> — currency <b>%s</b>\n" % esc(CURRENCY)]
+        for c in CATEGORIES:
+            lines.append("%s <b>%s</b> <code>%s</code>" % (c.get("emoji", ""), esc(c["name"]), esc(c["id"])))
+            for p in PRODUCTS:
+                if p["cat"] == c["id"]:
+                    lines.append("   <code>%s</code> %s — <b>%s %s</b>" %
+                                 (esc(p["id"]), esc(p["name"]), p["price"], esc(CURRENCY)))
+        lines.append("\n/dbhelp for editing commands.")
+        send(chat_id, "\n".join(lines))
+        return
+    if cmd == "add":
+        parts = arg.split(maxsplit=3)
+        if len(parts) < 4:
+            send(chat_id, "Usage: <code>/add &lt;cat&gt; &lt;id&gt; &lt;price&gt; &lt;name&gt;</code>\n"
+                          "e.g. <code>/add bo bo500 2800 Bo Peeps 500g</code>")
+            return
+        cat, pid, price_s, name = parts
+        if not any(c["id"] == cat for c in CATEGORIES):
+            send(chat_id, "No category <code>%s</code>. Create it: <code>/addcat %s Name</code>" %
+                 (esc(cat), esc(cat)))
+            return
+        try:
+            price = int(price_s)
+        except ValueError:
+            send(chat_id, "Price must be a whole number.")
+            return
+        emoji = next((c.get("emoji", "🛒") for c in CATEGORIES if c["id"] == cat), "🛒")
+        existing = PRODUCT_BY_ID.get(pid)
+        if existing:
+            existing.update({"cat": cat, "name": name, "price": price})
+        else:
+            p = {"id": pid, "cat": cat, "name": name, "desc": "", "price": price, "emoji": emoji}
+            PRODUCTS.append(p)
+            PRODUCT_BY_ID[pid] = p
+        save_products()
+        send(chat_id, "✅ Saved <code>%s</code> — %s %s. Redeploy the site to update the web." %
+             (esc(pid), price, esc(CURRENCY)))
+        return
+    if cmd == "del":
+        pid = arg.strip()
+        if pid in PRODUCT_BY_ID:
+            PRODUCTS[:] = [p for p in PRODUCTS if p["id"] != pid]
+            PRODUCT_BY_ID.pop(pid, None)
+            save_products()
+            send(chat_id, "🗑️ Removed <code>%s</code>." % esc(pid))
+        else:
+            send(chat_id, "No product <code>%s</code>." % esc(pid))
+        return
+    if cmd == "setprice":
+        parts = arg.split()
+        if len(parts) != 2:
+            send(chat_id, "Usage: <code>/setprice &lt;id&gt; &lt;price&gt;</code>")
+            return
+        pid, price_s = parts
+        p = PRODUCT_BY_ID.get(pid)
+        if not p:
+            send(chat_id, "No product <code>%s</code>." % esc(pid)); return
+        try:
+            p["price"] = int(price_s)
+        except ValueError:
+            send(chat_id, "Price must be a whole number."); return
+        save_products()
+        send(chat_id, "✅ <code>%s</code> → <b>%s %s</b>." % (esc(pid), p["price"], esc(CURRENCY)))
+        return
+    if cmd == "rename":
+        parts = arg.split(maxsplit=1)
+        if len(parts) < 2:
+            send(chat_id, "Usage: <code>/rename &lt;id&gt; &lt;new name&gt;</code>"); return
+        pid, name = parts
+        p = PRODUCT_BY_ID.get(pid)
+        if not p:
+            send(chat_id, "No product <code>%s</code>." % esc(pid)); return
+        p["name"] = name
+        save_products()
+        send(chat_id, "✅ Renamed <code>%s</code> → %s." % (esc(pid), esc(name)))
+        return
+    if cmd == "addcat":
+        parts = arg.split(maxsplit=1)
+        if len(parts) < 2:
+            send(chat_id, "Usage: <code>/addcat &lt;id&gt; &lt;Name&gt;</code>"); return
+        cid, name = parts
+        if any(c["id"] == cid for c in CATEGORIES):
+            send(chat_id, "Category <code>%s</code> already exists." % esc(cid)); return
+        CATEGORIES.append({"id": cid, "name": name, "emoji": "🛒"})
+        save_products()
+        send(chat_id, "✅ Added category <code>%s</code> — %s." % (esc(cid), esc(name)))
+        return
+    if cmd == "delcat":
+        cid = arg.strip()
+        if any(c["id"] == cid for c in CATEGORIES):
+            CATEGORIES[:] = [c for c in CATEGORIES if c["id"] != cid]
+            PRODUCTS[:] = [p for p in PRODUCTS if p["cat"] != cid]
+            PRODUCT_BY_ID.clear()
+            PRODUCT_BY_ID.update({p["id"]: p for p in PRODUCTS})
+            save_products()
+            send(chat_id, "🗑️ Removed category <code>%s</code> and its products." % esc(cid))
+        else:
+            send(chat_id, "No category <code>%s</code>." % esc(cid))
+        return
+
+
+def handle_command(chat_id, text, bot_username):
+    parts = text.strip().split(maxsplit=1)
+    cmd = parts[0].lstrip("/").split("@")[0].lower()  # strip /cmd@botname
+    arg = parts[1].strip() if len(parts) > 1 else ""
+
+    if cmd == "start":
+        if arg:  # deep link from the website carries a cart
+            items = parse_start_cart(arg)
+            if items:
+                send(chat_id, "🛒 <b>Order received from the shop!</b> Payment details below 👇",
+                     reply_markup=main_reply_keyboard())
+                send_order(chat_id, items)
+                return
         send(chat_id, WELCOME.format(cur=CURRENCY, bot=bot_username),
              reply_markup=main_reply_keyboard())
         send(chat_id, "👇 Jump in:", reply_markup=inline_menu())
+    elif cmd in ADMIN_CMDS:
+        if is_admin(chat_id):
+            handle_admin(chat_id, cmd, arg)
+        else:
+            send(chat_id, "🔒 That's an admin command.")
     elif cmd in ("shop", "🛍️") or "open shop" in text.lower():
         send(chat_id, "🛍️ Tap below to open the shop — add items, then pay in %s." % CURRENCY,
              reply_markup=inline_menu())
@@ -357,6 +543,15 @@ def main():
         {"command": "support", "description": "Contact support"},
         {"command": "help",    "description": "How it works"},
     ])
+
+    # Point the chat menu button at the Vercel shop (overrides any old URL,
+    # e.g. a Claude artifact link set earlier in BotFather).
+    api("setChatMenuButton", menu_button={
+        "type": "web_app",
+        "text": "🛍️ Shop",
+        "web_app": {"url": MINIAPP_URL},
+    })
+    print("Menu button set to:", MINIAPP_URL)
 
     offset = None
     while True:

@@ -74,8 +74,10 @@
   }
   .card .thumb{
     height:118px;display:flex;align-items:center;justify-content:center;
-    font-size:54px;
+    font-size:54px;overflow:hidden;
   }
+  .card .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .line .emoji img{width:44px;height:44px;border-radius:10px;object-fit:cover;display:block}
   .badge{
     position:absolute;top:8px;left:8px;background:var(--neon-orange);
     color:#140026;font-weight:900;font-size:10px;padding:3px 8px;
@@ -233,35 +235,38 @@
 
 <script>
 /* ============================================================
-   PRODUCT CATALOG  — edit freely. Keep ids unique.
-   Keep this list identical to PRODUCTS in bot.py so inline
-   buying and the mini app stay in sync.
+   PRODUCT CATALOG — loaded at runtime from products.json (the
+   SAME file the bot reads). Edit products.json to change the
+   shop; the arrays below are only a fallback if the fetch fails.
    ============================================================ */
-const CATEGORIES = [
-  { id:"ccc",  name:"CCC",      emoji:"🎩" },
-  { id:"kein", name:"Kein",     emoji:"👟" },
-  { id:"bo",   name:"BO Stuff", emoji:"🧢" },
-];
+let CURRENCY   = "USDT";
+let CATEGORIES = [];
+let PRODUCTS   = [];
 
-const PRODUCTS = [
-  // ---- CCC ----
-  { id:"ccc1", cat:"ccc",  name:"Classic Cap",      desc:"Clean curved-brim cap.",        price:12, emoji:"🧢", badge:"HOT" },
-  { id:"ccc2", cat:"ccc",  name:"Crew Tee",         desc:"Heavyweight cotton tee.",       price:18, emoji:"👕" },
-  { id:"ccc3", cat:"ccc",  name:"Canvas Tote",      desc:"Big roomy everyday tote.",      price:9,  emoji:"👜" },
-  { id:"ccc4", cat:"ccc",  name:"Chunky Hoodie",    desc:"Oversized fleece hoodie.",      price:34, emoji:"🧥", badge:"NEW" },
-  // ---- Kein ----
-  { id:"kein1", cat:"kein", name:"Runner Sneaks",   desc:"Lightweight daily runners.",    price:49, emoji:"👟", badge:"TOP" },
-  { id:"kein2", cat:"kein", name:"Slide Sandals",   desc:"Comfy summer slides.",          price:16, emoji:"🩴" },
-  { id:"kein3", cat:"kein", name:"Ankle Socks x3",  desc:"Pack of 3 cushioned socks.",    price:8,  emoji:"🧦" },
-  { id:"kein4", cat:"kein", name:"Trail Boots",     desc:"Grippy all-weather boots.",     price:62, emoji:"🥾" },
-  // ---- BO Stuff ----
-  { id:"bo1",  cat:"bo",   name:"Sticker Pack",     desc:"20 funky vinyl stickers.",      price:5,  emoji:"✨", badge:"CHEAP" },
-  { id:"bo2",  cat:"bo",   name:"Enamel Pin",       desc:"Glossy collectible pin.",       price:7,  emoji:"📍" },
-  { id:"bo3",  cat:"bo",   name:"Keychain",         desc:"Chunky rubber keychain.",       price:6,  emoji:"🔑" },
-  { id:"bo4",  cat:"bo",   name:"Mystery Box",      desc:"Random goodies, big value.",    price:25, emoji:"🎁", badge:"🔥" },
-];
+const FALLBACK = {
+  currency: "USDT",
+  categories: [
+    { id:"bo", name:"Bo Peeps", emoji:"🫐" },
+    { id:"cc", name:"Cc",       emoji:"🍬" }
+  ],
+  products: [
+    { id:"bo2000", cat:"bo", name:"Bo Peeps 2kg",  desc:"Blueberry bulk bag, 2kg.", price:10000, emoji:"🫐" },
+    { id:"bo1000", cat:"bo", name:"Bo Peeps 1kg",  desc:"Blueberry bulk bag, 1kg.", price:5500,  emoji:"🫐" },
+    { id:"bo200",  cat:"bo", name:"Bo Peeps 200g", desc:"Blueberry pack, 200g.",    price:1200,  emoji:"🫐" },
+    { id:"bo100",  cat:"bo", name:"Bo Peeps 100g", desc:"Blueberry pack, 100g.",    price:600,   emoji:"🫐" },
+    { id:"cc1000", cat:"cc", name:"Cc 1kg",        desc:"Cc bulk bag, 1kg.",        price:27000, emoji:"🍬" },
+    { id:"cc500",  cat:"cc", name:"Cc 500g",       desc:"Cc pack, 500g.",           price:17000, emoji:"🍬" },
+    { id:"cc100",  cat:"cc", name:"Cc 100g",       desc:"Cc pack, 100g.",           price:3800,  emoji:"🍬" },
+    { id:"cc50",   cat:"cc", name:"Cc 50g",        desc:"Cc pack, 50g.",            price:2200,  emoji:"🍬" }
+  ]
+};
 
-const CURRENCY = "USDT";
+function applyCatalog(data){
+  CURRENCY   = data.currency   || "USDT";
+  CATEGORIES = data.categories || [];
+  PRODUCTS   = data.products   || [];
+  if (CATEGORIES.length) activeCat = CATEGORIES[0].id;
+}
 
 /* ---------- Telegram glue (with safe fallback in browser) ---------- */
 const BOT_USERNAME = "HoodSHOOP_bot"; // set to your bot's username, no @
@@ -274,24 +279,19 @@ const inTelegram = !!(tg && (
   (tg.platform && tg.platform !== "unknown")
 ));
 
-// Opened in a normal web browser -> show the gate and send them to the bot.
-if (!inTelegram) {
-  const gate = document.getElementById("tgGate");
-  const btn  = document.getElementById("tgGateBtn");
-  const sub  = document.getElementById("tgGateSub");
-  const ready = BOT_USERNAME && BOT_USERNAME.indexOf("__") === -1;
-  const link = ready ? "https://t.me/" + BOT_USERNAME : "#";
-  if (btn) btn.href = link;
-  if (gate) gate.classList.add("show");
-  if (ready) {
-    setTimeout(function(){ window.location.href = link; }, 1600);
-  } else if (sub) {
-    sub.textContent = "⚠️ Bot username not set yet.";
-  }
+// On the public website we DON'T redirect on load — people browse and build a
+// cart here, and are sent to the Telegram chat (with their order) only at checkout.
+const BOT_READY = BOT_USERNAME && BOT_USERNAME.indexOf("__") === -1;
+
+// Build the /start deep link that carries the cart to the bot.
+// Payload = each item as "<id>q<qty>", items joined by "-"  (e.g. ccc1q2-bo4q1).
+function botDeepLink(items){
+  const payload = items.map(function(i){ return i.id + "q" + i.qty; }).join("-");
+  return "https://t.me/" + BOT_USERNAME + "?start=" + payload;
 }
 
 /* ---------- State ---------- */
-let activeCat = CATEGORIES[0].id;
+let activeCat = null;
 const cart = {}; // id -> qty
 
 /* ---------- Render tabs ---------- */
@@ -319,7 +319,7 @@ function renderGrid(){
     card.className="card";
     card.innerHTML=`
       ${p.badge?`<div class="badge">${p.badge}</div>`:""}
-      <div class="thumb" style="background:linear-gradient(135deg,${grad()})">${p.emoji}</div>
+      <div class="thumb" style="background:linear-gradient(135deg,${grad()})"><img src="product.png" alt="${p.name}" loading="lazy"></div>
       <div class="body">
         <div class="name">${p.name}</div>
         <div class="desc">${p.desc}</div>
@@ -374,7 +374,7 @@ function renderLines(){
     const el=document.createElement("div");
     el.className="line";
     el.innerHTML=`
-      <div class="emoji">${i.emoji}</div>
+      <div class="emoji"><img src="product.png" alt=""></div>
       <div class="info"><b>${i.name}</b><div>${i.price} ${CURRENCY} each</div></div>
       <div class="qty">
         <button data-a="dec">−</button><span>${i.qty}</span><button data-a="inc">+</button>
@@ -389,20 +389,16 @@ function renderLines(){
 document.getElementById("payBtn").onclick=()=>{
   const items=cartItems();
   if(!items.length){return;}
-  const payload={
-    type:"order",
-    currency:CURRENCY,
-    total:cartTotal(),
-    items:items.map(i=>({id:i.id,name:i.name,price:i.price,qty:i.qty})),
-    ts:Date.now()
-  };
-  if(tg && tg.sendData){
-    tg.sendData(JSON.stringify(payload)); // delivers web_app_data to the bot, then closes
+  if(!BOT_READY){ alert("Bot username not set — can't open the chat yet."); return; }
+  // Always route to the bot chat via a /start deep link carrying the cart.
+  // This works no matter how the shop was opened (menu button, inline, keyboard
+  // or the website) — unlike sendData, which only works from a keyboard button.
+  const link = botDeepLink(items);
+  if(inTelegram && tg && tg.openTelegramLink){
+    tg.openTelegramLink(link);               // opens the chat; bot sends payment details
+    try{ setTimeout(function(){ tg.close && tg.close(); }, 300); }catch(e){}
   }else{
-    // Browser preview fallback
-    alert("Order (preview only — open inside Telegram to send):\n\n"+
-      items.map(i=>`${i.qty}× ${i.name} — ${i.price*i.qty} ${CURRENCY}`).join("\n")+
-      `\n\nTOTAL: ${cartTotal()} ${CURRENCY}`);
+    window.location.href = link;             // plain browser
   }
 };
 
@@ -417,7 +413,17 @@ function showToast(){
 }
 
 /* ---------- Boot ---------- */
-renderTabs();renderGrid();updateCart();
+async function boot(){
+  try{
+    const res = await fetch("products.json", { cache: "no-store" });
+    if(!res.ok) throw new Error("no products.json");
+    applyCatalog(await res.json());
+  }catch(e){
+    applyCatalog(FALLBACK);   // offline / file missing -> built-in candy catalog
+  }
+  renderTabs(); renderGrid(); updateCart();
+}
+boot();
 </script>
 </body>
 </html>
